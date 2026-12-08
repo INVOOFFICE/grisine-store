@@ -1,6 +1,35 @@
 
     const phoneNumber = '212630230803';
     const form = document.getElementById('orderForm');
+    const orderButton = document.getElementById('orderButton');
+    const feedback = document.createElement('p');
+    feedback.className = 'order-feedback';
+    feedback.setAttribute('role', 'status');
+    feedback.hidden = true;
+    orderButton.insertAdjacentElement('afterend', feedback);
+    let opening = false, navigationTimer = null, resetTimer = null;
+    function showFeedback(text, error = false) {
+      feedback.textContent = text;
+      feedback.classList.toggle('is-error', error);
+      feedback.hidden = !text;
+    }
+    function resetOrderButton() {
+      clearTimeout(navigationTimer); clearTimeout(resetTimer);
+      opening = false;
+      orderButton.disabled = false;
+      orderButton.classList.remove('is-opening');
+      orderButton.removeAttribute('aria-busy');
+      showFeedback('');
+      updatePack();
+    }
+    form.addEventListener('invalid', e => {
+      if (e.target.matches('.field input')) e.target.classList.add('is-invalid');
+      showFeedback('عافاك تأكد من المعلومات المطلوبة.', true);
+    }, true);
+    form.addEventListener('input', e => {
+      if (e.target.matches('.field input') && e.target.validity.valid) e.target.classList.remove('is-invalid');
+      if (feedback.classList.contains('is-error')) showFeedback('');
+    });
     const packs = Object.freeze({3:{quantity:3,price:130,saving:0},6:{quantity:6,price:230,saving:30},9:{quantity:9,price:320,saving:70}});
     function selectedPack(){ return packs[form.elements.pack.value] || packs[3]; }
     function updatePack(){
@@ -15,14 +44,14 @@
       const saving = document.getElementById('summarySaving');
       saving.hidden = !pack.saving;
       saving.textContent = pack.saving ? 'التوفير: ' + pack.saving + ' درهم' : '';
-      document.getElementById('orderButton').textContent = 'اطلب عبر WhatsApp · ' + price;
+      if (!opening) orderButton.textContent = 'اطلب عبر WhatsApp · ' + price;
     }
     form.addEventListener('change',e=>{updatePack();if(e.target.name==='pack')window.storeTrack?.('SelectPack',{content_ids:['pack-'+selectedPack().quantity],value:selectedPack().price,currency:'MAD'},true);});
     updatePack();
-    window.addEventListener('pageshow',updatePack);
+    window.addEventListener('pageshow',resetOrderButton);
     form.addEventListener('submit', function(e){
       e.preventDefault();
-      if(!form.reportValidity()) return;
+      if(opening || !form.reportValidity()) return;
       const pack = selectedPack();
       const order = {
         product:'بوكسرات رجالية', pack:pack.quantity, quantity:pack.quantity,
@@ -30,7 +59,11 @@
         shipping:0, payment:'cash_on_delivery', savings:pack.saving,
         name:form.elements.name.value.trim(), phone:form.elements.phone.value.trim(), city:form.elements.city.value.trim()
       };
-      if(!order.name || !order.phone || !order.city){ alert('عافاك عمّر جميع المعلومات.'); return; }
+      if(!order.name || !order.phone || !order.city){
+        showFeedback('عافاك عمّر جميع المعلومات.', true);
+        const field = form.elements[!order.name?'name':!order.phone?'phone':'city'];
+        field.classList.add('is-invalid'); field.focus(); return;
+      }
       const message = [
         'السلام عليكم، بغيت نطلب من GRISINE:',
         'المنتوج: ' + order.product,
@@ -44,9 +77,19 @@
         'رقم الهاتف: ' + order.phone,
         'المدينة: ' + order.city
       ].filter(Boolean).join('\n');
-      window.storeTrack?.('Contact',{content_ids:['pack-'+order.pack],value:order.total,currency:'MAD'});
       const url = 'https://wa.me/' + phoneNumber + '?text=' + encodeURIComponent(message);
-      window.location.href = url;
+      opening = true;
+      orderButton.disabled = true;
+      orderButton.classList.add('is-opening');
+      orderButton.setAttribute('aria-busy','true');
+      orderButton.textContent = 'جاري فتح واتساب…';
+      showFeedback('غادي يتحل واتساب باش ترسل طلبك.');
+      // Tracking must never prevent the customer from ordering.
+      try { window.storeTrack?.('Contact',{content_ids:['pack-'+order.pack],value:order.total,currency:'MAD'}); } catch (_) {}
+      navigationTimer = setTimeout(() => {
+        resetTimer = setTimeout(resetOrderButton, 4000);
+        window.location.assign(url);
+      }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220);
     });
   
 
